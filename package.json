@@ -1,0 +1,65 @@
+{
+  "name": "desktop-cua",
+  "version": "2.1.1",
+  "description": "Zero-dependency Windows-native Computer Use (CUA) plugin for AI Agents: persistent .NET 4.8 UIA/Win32 worker, background no-focus input, stateful JS batch sandbox (cua_run_code), MCP stdio server, OpenAI tool adapter, HTTP daemon, and Electron PIP monitor.",
+  "type": "module",
+  "main": "./src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs",
+    "./engine": "./src/cua-engine.mjs",
+    "./runner": "./src/cua-program-runner.mjs",
+    "./middleware": "./src/middleware/context-guard.mjs",
+    "./adapters/openai": "./src/adapters/openai-tools.mjs",
+    "./adapters/mcp": "./src/adapters/mcp-server.mjs",
+    "./adapters/http": "./src/adapters/http-server.mjs",
+    "./monitor/electron": "./src/monitor/electron-pip-monitor.mjs",
+    "./ui/trace-labels": "./src/ui/trace-labels.mjs"
+  },
+  "bin": {
+    "desktop-cua-mcp": "./bin/desktop-cua-mcp.mjs",
+    "desktop-cua-server": "./bin/desktop-cua-server.mjs"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "scripts/",
+    "skills/",
+    "prompts/",
+    "docs/",
+    "examples/",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18.18.0"
+  },
+  "keywords": [
+    "computer-use",
+    "cua",
+    "ai-agent",
+    "mcp",
+    "windows-uia",
+    "desktop-automation",
+    "deepseek",
+    "openai-tools",
+    "zero-dependency",
+    "electron"
+  ],
+  "author": "guccigeo",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/guccigeo/desktop-cua.git"
+  },
+  "homepage": "https://github.com/guccigeo/desktop-cua#readme",
+  "bugs": {
+    "url": "https://github.com/guccigeo/desktop-cua/issues"
+  },
+  "scripts": {
+    "mcp": "node ./bin/desktop-cua-mcp.mjs",
+    "server": "node ./bin/desktop-cua-server.mjs",
+    "test": "node --test ./tests/unit.test.mjs",
+    "test:e2e": "node --test ./tests/e2e-windows.test.mjs",
+    "test:all": "node --test ./tests/unit.test.mjs ./tests/e2e-windows.test.mjs"
+  }
+}
