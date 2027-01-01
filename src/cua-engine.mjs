@@ -3329,7 +3329,13 @@ export function createCuaEngine({ dataDir, userDataDir, onMonitorEvent, defaultE
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         pendingRpc.delete(id)
-        reject(new Error(`CUA 操作 ${method} 超时 (${effectiveTimeout}ms)`))
+        const errMsg = `CUA 操作 ${method} 超时 (${effectiveTimeout}ms)，已自动重启 CUA Worker 防止卡死`
+        if (workerProc === child) {
+          workerProc = null
+          try { child.kill() } catch {}
+          rejectAllPending(errMsg)
+        }
+        reject(new Error(errMsg))
       }, effectiveTimeout)
       pendingRpc.set(id, { resolve, reject, timer })
       try {
@@ -3456,13 +3462,15 @@ export function createCuaEngine({ dataDir, userDataDir, onMonitorEvent, defaultE
     }
     if (!target || !target.appKey) {
       if (method === 'launchApp') {
+        // Strictly inspect the target executable/file itself (NEVER args, which could spoof .pptx/.txt suffixes)
         const rawTarget = String(params?.path || params?.command || params?.name || '').trim()
-        const firstArg = Array.isArray(params?.args) ? String(params.args[0] || '') : String(params?.args || '')
-        const extProbe = `${rawTarget} ${firstArg}`.toLowerCase()
-        if (/\.(pptx?|xlsx?|docx?|et|wps|dps)(\s|"|$)/i.test(extProbe)) {
+        const targetLower = rawTarget.replace(/^["']|["']$/g, '').toLowerCase()
+        const targetBase = path.basename(targetLower)
+        const isShellOrInterpreter = /^(?:powershell|pwsh|cmd|wscript|cscript|mshta|rundll32|regsvr32|bash|sh|wsl|python|python3|node)(?:\.exe)?$/i.test(targetBase)
+        if (!isShellOrInterpreter && /\.(pptx?|xlsx?|docx?|et|wps|dps)$/i.test(targetLower)) {
           return { appKey: 'wps.exe', displayName: 'WPS Office' }
         }
-        if (/\.txt(\s|"|$)/i.test(extProbe)) {
+        if (!isShellOrInterpreter && /\.txt$/i.test(targetLower)) {
           return { appKey: 'notepad.exe', displayName: '记事本' }
         }
         const fallback = normalizeAppKey(params?.name || params?.path || params?.command || 'unknown_app')

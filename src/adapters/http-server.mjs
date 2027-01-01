@@ -5,18 +5,31 @@
  * Go, Rust, Java, or Browser/Electron Admin Dashboards.
  */
 import http from 'node:http'
+import crypto from 'node:crypto'
 import { createCuaEngine, CUA_METHODS } from '../cua-engine.mjs'
 import { createCuaProgramRunner } from '../cua-program-runner.mjs'
 import { buildToolSchemas, extractImagesAndText } from './openai-tools.mjs'
 
-function sendJson(res, status, data) {
+function resolveCorsHeaders(req, allowedOrigins) {
+  const origin = String(req?.headers?.origin || '').trim()
+  const base = {
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-CUA-Token',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    Vary: 'Origin',
+  }
+  if (!origin || !Array.isArray(allowedOrigins) || allowedOrigins.length === 0) return base
+  if (allowedOrigins.includes(origin)) {
+    base['Access-Control-Allow-Origin'] = origin
+  }
+  return base
+}
+
+function sendJson(res, status, data, corsHeaders = {}) {
   const body = JSON.stringify(data)
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
     'Content-Length': Buffer.byteLength(body),
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-CUA-Token',
-    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    ...corsHeaders,
   })
   res.end(body)
 }
@@ -54,10 +67,13 @@ export function createCuaHttpServer({
   host = '127.0.0.1',
   port = 4789,
   apiToken = '',
-  defaultAutoApprove = true,
+  allowNoAuth = false,
+  corsOrigins = [],
+  defaultAutoApprove = false,
   requestApproval,
   onMonitorEvent,
 } = {}) {
+  const effectiveToken = apiToken || (allowNoAuth ? '' : crypto.randomBytes(24).toString('hex'))
   const sseClients = new Set()
   const broadcastMonitor = (payload) => {
     onMonitorEvent?.(payload)
@@ -86,20 +102,23 @@ export function createCuaHttpServer({
     (defaultAutoApprove ? async () => ({ approved: true, scope: 'session' }) : undefined)
 
   const checkAuth = (req) => {
-    if (!apiToken) return true
+    if (!effectiveToken) return true
     const hdr = String(req.headers['authorization'] || '')
     const xTok = String(req.headers['x-cua-token'] || '')
     const bearer = hdr.toLowerCase().startsWith('bearer ') ? hdr.slice(7).trim() : ''
-    return bearer === apiToken || xTok === apiToken
+    const candidate = bearer || xTok
+    if (!candidate || candidate.length !== effectiveToken.length) return false
+    try {
+      return crypto.timingSafeEqual(Buffer.from(candidate, 'utf8'), Buffer.from(effectiveToken, 'utf8'))
+    } catch {
+      return false
+    }
   }
 
   const server = http.createServer(async (req, res) => {
+    const cors = resolveCorsHeaders(req, corsOrigins)
     if (req.method === 'OPTIONS') {
-      res.writeHead(204, {
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-CUA-Token',
-        'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-      })
+      res.writeHead(204, cors)
       res.end()
       return
     }
@@ -141,7 +160,7 @@ export function createCuaHttpServer({
           'Content-Type': 'text/event-stream; charset=utf-8',
           'Cache-Control': 'no-cache',
           Connection: 'keep-alive',
-          'Access-Control-Allow-Origin': '*',
+          ...cors,
         })
         res.write(': connected\n\n')
         sseClients.add(res)
@@ -235,6 +254,7 @@ export function createCuaHttpServer({
       host: addr?.address || host,
       port: addr?.port || port,
       url: `http://${addr?.address || host}:${addr?.port || port}`,
+      apiToken: effectiveToken,
     }
   }
 

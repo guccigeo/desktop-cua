@@ -227,23 +227,14 @@ export function createCuaProgramRunner({
     }
     let st = sessionStates.get(sid)
     if (!st) {
-      const sandbox = {
-        Object,
-        Array,
-        String,
-        Number,
-        Boolean,
-        Math,
-        Date,
-        JSON,
-        RegExp,
-        Map,
-        Set,
-        Promise,
-        Error,
-      }
+      // Security hardening: null-prototype sandbox without host realm constructors
+      // and codeGeneration disabled (blocks eval / Function constructor escape chains).
+      const sandbox = Object.create(null)
       sandbox.globalThis = sandbox
-      const context = vm.createContext(sandbox)
+      const context = vm.createContext(sandbox, {
+        name: 'desktop-cua-sandbox',
+        codeGeneration: { strings: false, wasm: false },
+      })
       st = {
         sandbox,
         context,
@@ -573,11 +564,13 @@ export function createCuaProgramRunner({
     st.sandbox.cua = cuaFacade
     st.sandbox.inspect = inspectFn
     st.sandbox.sleep = sleepFn
-    st.sandbox.console = {
-      log: (...args) => inspectFn(...args),
-      warn: (...args) => inspectFn(...args),
-      error: (...args) => inspectFn(...args),
-    }
+    st.sandbox.console = Object.freeze(
+      Object.assign(Object.create(null), {
+        log: (...args) => inspectFn(...args),
+        warn: (...args) => inspectFn(...args),
+        error: (...args) => inspectFn(...args),
+      })
+    )
 
     const hoistedCode = hoistTopLevelBindings(cleanCode)
     const wrappedSource = `(async () => {\n${hoistedCode}\n})()`
@@ -585,7 +578,8 @@ export function createCuaProgramRunner({
     let runErr = null
     try {
       const script = new vm.Script(wrappedSource, { filename: 'cua_run_code.js' })
-      const execPromise = script.runInContext(st.context)
+      const syncTimeout = Math.min(Math.max(1000, Number(timeoutMs) || DEFAULT_RUN_TIMEOUT_MS), 30_000)
+      const execPromise = script.runInContext(st.context, { timeout: syncTimeout })
       await Promise.race([
         execPromise,
         new Promise((_, reject) => {
